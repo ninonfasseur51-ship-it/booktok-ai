@@ -1,0 +1,91 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BookTok AI</title>
+<meta name="claude:search" content="Application mobile en français pour lecteurs et créateurs BookTok. On y prépare des demandes IA pour des scripts vidéo, descriptions, avis et idées, et on suit ses lectures. Style violet, noir et blanc.">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#fff;--fg:#100b18;--card:#f3eefc;--mut:#625a72;--v:#6d28d9;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#000;--fg:#fff;--card:#17111f;--mut:#b5abc6;--v:#8b5cf6;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#000;--fg:#fff;--card:#17111f;--mut:#b5abc6;--v:#8b5cf6;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 'DM Sans',sans-serif}
+main{max-width:480px;margin:auto;padding:22px 18px 100px}h1,h2{font-family:Fraunces,serif;line-height:1.15;margin:.3em 0 .6em}h1{font-size:2.3rem}
+p{color:var(--mut)}.c{background:var(--card);border-radius:14px;padding:14px;margin:10px 0}
+button,input,textarea,select{font:inherit;color:inherit;border:1px solid transparent;border-radius:12px;padding:11px 14px;background:var(--card)}
+input,textarea,select{width:100%;margin:5px 0 12px;border-color:var(--mut)}
+button{cursor:pointer;font-weight:500;transition:transform .15s}button:active{transform:scale(.96)}button:disabled{opacity:.5}
+.p{background:var(--v);color:#fff;width:100%;font-weight:700;padding:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.on{background:var(--v);color:#fff}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;background:var(--bg);border-top:1px solid var(--card);padding:6px 4px calc(6px + env(safe-area-inset-bottom,0))}
+nav button{background:none;flex:1;max-width:110px;font-size:12px;padding:4px;color:var(--mut)}nav b{display:block;font-size:21px}nav .on{color:var(--v)}
+.shelf{display:flex;align-items:flex-end;gap:5px;height:120px;border-bottom:6px solid var(--fg);margin:20px 0}
+.shelf i{flex:1;background:var(--v);border-radius:4px 4px 0 0}
+.c:is(button){width:100%;text-align:left}.out{white-space:pre-wrap;overflow-wrap:anywhere}.err{color:var(--fg);border:2px solid var(--v)}
+</style></head><body><main id="m"></main><nav id="n" hidden></nav>
+<script>
+const K='booktok',$=s=>document.querySelector(s);
+let S={start:0,name:'',premium:0,day:'',used:0,books:[],hist:[]};
+try{Object.assign(S,JSON.parse(localStorage.getItem(K))||{})}catch(e){}
+const save=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}};
+let page='home',tool='script',filter=0,busy=0,last=null,msg='',draft={t:'',i:''},style='Enthousiaste';
+const today=()=>new Date().toLocaleDateString('fr-FR'),max=()=>S.premium?30:5,left=()=>Math.max(0,max()-(S.day===today()?S.used:0));
+const T={
+script:['Script TikTok','Ton idée de vidéo','Écris un script vidéo de 30 à 45 secondes avec trois parties titrées : Accroche, Développement, Conclusion.'],
+desc:['Description','Ce que montre ta publication','Écris une description TikTok puis une description Instagram, originales, avec des hashtags.'],
+avis:['Avis','Ton ressenti, même en vrac','Structure cet avis de lecture à la première personne. N’ajoute aucune impression, note, scène ni fait que l’utilisateur n’a pas donné.'],
+idees:['Idées','Ton style ou le thème (facultatif)','Propose 5 concepts de vidéos BookTok avec pour chacun un titre, une accroche et le plan à filmer.']};
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+const add=(...a)=>{$('#m').append(...a)};
+const btn=(t,fn,cls)=>{const b=el('button',t,cls);b.onclick=fn;return b};
+const row=(...a)=>{const d=el('div',null,'row');d.append(...a);return d};
+const field=(label,tag,val)=>{const l=el('label',label),i=el(tag);i.value=val;l.append(i);return [l,i]};
+function card(h){const c=el('div',null,'c');const o=el('div',h.text,'out');
+c.append(el('strong',T[h.tool][0]+' · '+h.title),o,row(
+btn('Copier',async e=>{const b=e.target;try{await navigator.clipboard.writeText(h.text);b.textContent='Copié'}catch(x){b.textContent='Appuie longuement sur le texte'}}),
+btn(h.fav?'★ Favori':'☆ Favori',()=>{h.fav=!h.fav;save();render()}),
+btn('Supprimer',()=>{S.hist=S.hist.filter(x=>x!==h);if(last===h)last=null;save();render()})));return c}
+async function generate(){
+if(busy)return;const t=draft.t.trim(),i=draft.i.trim();msg='';
+if(!t)msg='Indique le titre du livre.';
+else if(!i&&tool!=='idees')msg=tool==='avis'?'Écris ton ressenti : l’IA ne l’invente pas.':'Décris ton idée en quelques mots.';
+else if(!left())msg='Limite du jour atteinte. Reviens demain ou essaie le mode Premium dans ton profil.';
+if(msg)return render();
+busy=0;const k=tool;
+last={tool:k,title:t,text:`Tu aides un créateur BookTok francophone. ${T[k][2]} Ton : ${style}. Réponds en français, sans spoiler. N’invente pas le contenu du livre : si tu ne le connais pas avec certitude, reste général.\nLivre : ${t}\nMa demande : ${i||'aucune précision'}`,fav:false};
+if(S.day!==today()){S.day=today();S.used=0}S.used++;S.hist.unshift(last);S.hist=S.hist.slice(0,50);save();render()}
+function go(p){page=p;msg='';render();scrollTo(0,0)}
+function render(){
+$('#m').replaceChildren();const n=$('#n');n.hidden=!S.start;n.replaceChildren();
+if(!S.start){const s=el('div',null,'shelf');[70,95,60,100,82,55,90].forEach(h=>{const i=el('i');i.style.height=h+'%';i.style.opacity=h/100;s.append(i)});
+add(el('strong','📖 BookTok AI'),s,el('h1','Transforme tes lectures en contenu créatif.'),
+el('p','Prépare tes demandes IA pour des scripts, descriptions, avis et idées, et suis tes lectures.'),
+btn('Commencer',()=>{S.start=1;save();go('home')},'p'));return}
+[['home','⌂','Accueil'],['make','✦','Créer'],['lib','▤','Biblio'],['hist','★','Créations'],['me','◉','Profil']].forEach(([p,ic,l])=>{const b=btn(l,()=>go(p),page===p?'on':'');b.prepend(el('b',ic));n.append(b)});
+if(page==='home'){add(el('h1',S.name?'Bonjour '+S.name:'Que veux-tu créer ?'),el('p',left()+' demandes restantes aujourd’hui'));
+const D={script:'accroche, développement, conclusion',desc:'pour TikTok et Instagram',avis:'fidèle à ton ressenti',idees:'des concepts de vidéos'};
+for(const k in T)add(btn(T[k][0]+' : '+D[k],()=>{tool=k;last=null;go('make')},'c'))}
+if(page==='make'){add(el('h2','Créer'),row(...Object.keys(T).map(k=>btn(T[k][0],()=>{tool=k;last=null;msg='';render()},tool===k?'on':''))));
+const [a,t]=field('Titre du livre','input',draft.t),[b,i]=field(T[tool][1],'textarea',draft.i),[c,s]=field('Style d’écriture','select','');
+t.maxLength=150;i.maxLength=1500;i.rows=4;t.oninput=()=>draft.t=t.value;i.oninput=()=>draft.i=i.value;
+['Enthousiaste','Doux et poétique','Humoristique','Dramatique (Premium)','Critique littéraire (Premium)'].forEach(x=>{const o=el('option',x);o.disabled=!S.premium&&x.includes('Premium');s.append(o)});s.value=style;s.onchange=()=>style=s.value;
+const g=btn('Préparer ma demande',generate,'p');g.disabled=!!busy;add(a,b,c,g);
+if(msg)add(el('div',msg,'c err'));
+if(busy){const o=el('div','L’IA lit ta demande…','c out');o.id='live';add(o)}else if(last)add(el('p','Demande prête : touche Copier, puis colle-la dans l’assistant IA de ton choix.'),card(last))}
+if(page==='lib'){const L=['À lire','En cours','Lu'];const [a,t]=field('Ajouter un livre (titre et auteur)','input','');
+add(el('h2','Ma bibliothèque'),a,btn('Ajouter',()=>{if(!t.value.trim()){msg='Écris un titre avant d’ajouter.';return render()}S.books.unshift({t:t.value.trim(),s:filter});msg='';save();render()},'p'));
+if(msg)add(el('div',msg,'c err'));
+add(row(...L.map((x,j)=>btn(x+' ('+S.books.filter(b=>b.s===j).length+')',()=>{filter=j;render()},filter===j?'on':''))));
+const list=S.books.filter(b=>b.s===filter);if(!list.length)add(el('p','Aucun livre ici. Ajoute ton premier titre.'));
+list.forEach(k=>{const c=el('div',null,'c');c.append(el('strong',k.t),row(
+btn('Statut : '+L[k.s],()=>{k.s=(k.s+1)%3;save();render()}),
+btn('Créer',()=>{draft.t=k.t;last=null;go('make')}),
+btn('Retirer',()=>{S.books=S.books.filter(x=>x!==k);save();render()})));add(c)})}
+if(page==='hist'){add(el('h2','Mes créations'),row(btn('Historique',()=>{filter=0;render()},filter!==9?'on':''),btn('Favoris',()=>{filter=9;render()},filter===9?'on':'')));
+const l=S.hist.filter(h=>filter!==9||h.fav);if(!l.length)add(el('p','Rien pour le moment. Tes textes apparaîtront ici.'));l.forEach(h=>add(card(h)))}
+if(page==='me'){const [a,t]=field('Ton prénom ou pseudo','input',S.name);t.onchange=()=>{S.name=t.value.trim();save()};
+add(el('h2','Profil et paramètres'),a,el('div',S.books.filter(b=>b.s===2).length+' livres lus, '+S.hist.length+' créations enregistrées','c'),
+el('h2',S.premium?'Premium (test)':'Version gratuite'),el('p','Gratuit : 5 demandes par jour, 3 styles. Premium : 30 par jour, 5 styles. Aucun paiement dans cette version.'),
+btn(S.premium?'Revenir en gratuit':'Essayer Premium gratuitement',()=>{S.premium=S.premium?0:1;if(!S.premium&&style.includes('Premium'))style='Enthousiaste';save();render()},'p'),
+el('p','Tes données restent dans ce navigateur. Si tu colles une demande dans un assistant IA, ses règles de confidentialité s’appliquent.'));
+let sure=0;add(btn('Effacer mes données',e=>{if(!sure){sure=1;e.target.textContent='Confirmer l’effacement';return}try{localStorage.removeItem(K)}catch(x){}S={start:0,name:'',premium:0,day:'',used:0,books:[],hist:[]};last=null;draft={t:'',i:''};render()}))}
+}
+render();
+</script></body></html>
